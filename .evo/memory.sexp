@@ -1,0 +1,1 @@
+(:id "mem-94430550" :kind :convention :text "When changing extension behavior, bump the package version in both package.json and package-lock.json." :created-at "2026-07-27T14:34:37Z" :updated-at "2026-07-27T14:34:37Z")

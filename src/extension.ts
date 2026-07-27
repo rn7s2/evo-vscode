@@ -1,15 +1,25 @@
 import * as vscode from "vscode";
-import { execSync } from "child_process";
+import { execFileSync } from "child_process";
 
-function getUserLoginPath(): string {
+function getUserLoginEnvironment(): NodeJS.ProcessEnv {
   try {
     const shell = process.env.SHELL || "/bin/zsh";
-    return execSync(`${shell} -l -c "echo $PATH"`, {
+    const output = execFileSync(shell, ["-l", "-c", "printf '\\0'; env -0"], {
       encoding: "utf8",
       timeout: 3000,
-    }).trim();
+    });
+    const environment: NodeJS.ProcessEnv = {};
+
+    for (const entry of output.slice(output.indexOf("\0") + 1).split("\0")) {
+      const separator = entry.indexOf("=");
+      if (separator > 0) {
+        environment[entry.slice(0, separator)] = entry.slice(separator + 1);
+      }
+    }
+
+    return environment;
   } catch {
-    return process.env.PATH || "";
+    return { ...process.env };
   }
 }
 
@@ -27,15 +37,10 @@ export async function openInCli(cliPath: string) {
     "workbench.action.focusFirstEditorGroup",
   );
 
-  const loginPath = getUserLoginPath();
-  const mergedPath = loginPath
-    ? `${loginPath}:${process.env.PATH || ""}`
-    : process.env.PATH || "";
-
   const terminal = vscode.window.createTerminal({
     name: "evo",
     shellPath: cliPath,
-    env: { PATH: mergedPath },
+    env: getUserLoginEnvironment(),
     location: { viewColumn: vscode.ViewColumn.Two },
     isTransient: true,
   });
