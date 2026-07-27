@@ -1,4 +1,5 @@
 .vscode/**
+.evo/**
 node_modules/**
 src/**
 .gitignore
