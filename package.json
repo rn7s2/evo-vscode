@@ -2,8 +2,13 @@
   "name": "evo-vscode",
   "displayName": "Evo",
   "description": "Open evo agent in a VSCode terminal",
-  "version": "0.1.0",
-  "publisher": "evo",
+  "version": "0.1.1",
+  "publisher": "ruiqi-lei",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rn7s2/evo-vscode"
+  },
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -11,6 +16,9 @@
     "Other"
   ],
   "main": "./out/extension.js",
+  "activationEvents": [
+    "onCommand:evo.openInCli"
+  ],
   "contributes": {
     "commands": [
       {
