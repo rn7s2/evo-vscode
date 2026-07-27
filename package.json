@@ -1,6 +1,6 @@
 {
-  "name": "evo-vscode",
-  "displayName": "Evo",
+  "name": "evo-cli",
+  "displayName": "Evo CLI for VS Code",
   "description": "Open evo agent in a VSCode terminal",
   "version": "0.1.1",
   "publisher": "ruiqi-lei",

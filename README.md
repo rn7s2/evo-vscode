@@ -1,4 +1,4 @@
-# Evo for VS Code
+# Evo CLI for VS Code
 
 Open the [Evo](https://github.com/rn7s2/evo-agent) AI agent in a VS Code
 terminal, side-by-side with your editor.
