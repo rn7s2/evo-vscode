@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { execFileSync } from "child_process";
+import { IdeContextWriter } from "./ideContext";
 
 function getUserLoginEnvironment(): NodeJS.ProcessEnv {
   try {
@@ -23,7 +24,12 @@ function getUserLoginEnvironment(): NodeJS.ProcessEnv {
   }
 }
 
+let ideContext: IdeContextWriter | undefined;
+
 export function activate(context: vscode.ExtensionContext) {
+  ideContext = new IdeContextWriter();
+  ideContext.register(context);
+
   context.subscriptions.push(
     vscode.commands.registerCommand("evo.openInCli", async () => {
       const config = vscode.workspace.getConfiguration("evo");
@@ -37,10 +43,18 @@ export async function openInCli(cliPath: string) {
     "workbench.action.focusFirstEditorGroup",
   );
 
+  const environment = getUserLoginEnvironment();
+  if (ideContext) {
+    // The environment variable collection already covers terminals, but this
+    // one is spawned with an explicit env taken from the login shell; setting
+    // it here keeps the two paths from drifting.
+    environment.EVO_IDE_CONTEXT = ideContext.statePath;
+  }
+
   const terminal = vscode.window.createTerminal({
     name: "evo",
     shellPath: cliPath,
-    env: getUserLoginEnvironment(),
+    env: environment,
     location: { viewColumn: vscode.ViewColumn.Two },
     isTransient: true,
   });

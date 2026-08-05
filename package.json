@@ -1,8 +1,8 @@
 {
   "name": "evo-cli",
   "displayName": "Evo CLI for VS Code",
-  "description": "Open evo agent in a VSCode terminal",
-  "version": "0.1.2",
+  "description": "Open evo in a VS Code terminal, and keep it aware of the file and selection you are looking at",
+  "version": "0.2.0",
   "publisher": "ruiqi-lei",
   "license": "MIT",
   "repository": {
@@ -19,7 +19,7 @@
   ],
   "main": "./out/extension.js",
   "activationEvents": [
-    "onCommand:evo.openInCli"
+    "onStartupFinished"
   ],
   "contributes": {
     "commands": [
