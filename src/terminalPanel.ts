@@ -58,11 +58,11 @@ function html(webview: vscode.Webview, mediaUri: vscode.Uri): string {
 </html>`;
 }
 
-export function openTerminalPanel(
+export async function openTerminalPanel(
   context: vscode.ExtensionContext,
   cliPath: string,
   ideContextPath: string | undefined,
-): void {
+): Promise<void> {
   let ptyModule: IPtyModule;
   try {
     ptyModule = loadVscodePty();
@@ -71,11 +71,15 @@ export function openTerminalPanel(
     return;
   }
 
+  // Match the old CLI command: anchor on the first editor group and open the
+  // terminal in a split to its right, rather than as a full-width tab.
+  await vscode.commands.executeCommand('workbench.action.focusFirstEditorGroup');
+
   const mediaUri = vscode.Uri.joinPath(context.extensionUri, 'media');
   const panel = vscode.window.createWebviewPanel(
     'evoTerminal',
     'evo',
-    vscode.ViewColumn.Two,
+    vscode.ViewColumn.Beside,
     {
       enableScripts: true,
       retainContextWhenHidden: true,
@@ -123,7 +127,15 @@ export function openTerminalPanel(
     pty = p;
     disposables.push(
       p.onData((data) => panel.webview.postMessage({ type: 'data', data })),
-      p.onExit(({ exitCode }) => panel.webview.postMessage({ type: 'exit', code: exitCode })),
+      p.onExit(({ exitCode }) => {
+        // Clean exit (e.g. /quit): close the panel like a transient terminal.
+        // Keep it open on a crash so the error stays readable.
+        if (exitCode === 0) {
+          panel.dispose();
+        } else {
+          panel.webview.postMessage({ type: 'exit', code: exitCode });
+        }
+      }),
     );
   }
 

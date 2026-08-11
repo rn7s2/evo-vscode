@@ -14,9 +14,9 @@ export function activate(context: vscode.ExtensionContext) {
       const config = vscode.workspace.getConfiguration('evo');
       await openInCli(config.get<string>('cliPath') || 'evo');
     }),
-    vscode.commands.registerCommand('evo.openTerminal', () => {
+    vscode.commands.registerCommand('evo.openTerminal', async () => {
       const config = vscode.workspace.getConfiguration('evo');
-      openTerminalPanel(context, config.get<string>('cliPath') || 'evo', ideContext?.statePath);
+      await openTerminalPanel(context, config.get<string>('cliPath') || 'evo', ideContext?.statePath);
     }),
   );
 }
