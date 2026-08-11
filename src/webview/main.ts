@@ -22,7 +22,8 @@ declare function acquireVsCodeApi(): VsCodeApi;
 type ToWebview =
   | { type: 'data'; data: string }
   | { type: 'exit'; code: number }
-  | { type: 'config'; fontSize?: number; fontFamily?: string; theme?: Record<string, string> };
+  | { type: 'config'; fontSize?: number; fontFamily?: string }
+  | { type: 'apply-theme' };
 type FromWebview =
   | { type: 'ready'; cols: number; rows: number; dpr: number; cellW: number; cellH: number }
   | { type: 'input'; data: string }
@@ -54,15 +55,63 @@ window.addEventListener('unhandledrejection', (ev) => reportError('unhandledreje
 // Full-width ─ rule lines collapse to one row on narrow-resize (our xterm fork).
 (globalThis as any).__evoCollapseHR = true;
 
+// VS Code injects its active theme's colours into the webview as --vscode-*
+// CSS variables (and updates them live on theme switch).  Build xterm's theme
+// from the terminal.* colours so our terminal matches the integrated one.
+function cssVar(name: string): string | undefined {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || undefined;
+}
+const ANSI: Record<string, string> = {
+  black: 'ansiBlack', red: 'ansiRed', green: 'ansiGreen', yellow: 'ansiYellow',
+  blue: 'ansiBlue', magenta: 'ansiMagenta', cyan: 'ansiCyan', white: 'ansiWhite',
+  brightBlack: 'ansiBrightBlack', brightRed: 'ansiBrightRed', brightGreen: 'ansiBrightGreen',
+  brightYellow: 'ansiBrightYellow', brightBlue: 'ansiBrightBlue', brightMagenta: 'ansiBrightMagenta',
+  brightCyan: 'ansiBrightCyan', brightWhite: 'ansiBrightWhite',
+};
+function readTheme(): Record<string, string> {
+  const bg = cssVar('--vscode-terminal-background') || cssVar('--vscode-panel-background') || cssVar('--vscode-editor-background');
+  const fg = cssVar('--vscode-terminal-foreground') || cssVar('--vscode-editor-foreground') || cssVar('--vscode-foreground');
+  const t: Record<string, string> = {};
+  if (bg) t.background = bg;
+  if (fg) t.foreground = fg;
+  const cursor = cssVar('--vscode-terminalCursor-foreground') || fg;
+  if (cursor) t.cursor = cursor;
+  const cursorAccent = cssVar('--vscode-terminalCursor-background') || bg;
+  if (cursorAccent) t.cursorAccent = cursorAccent;
+  const sel = cssVar('--vscode-terminal-selectionBackground') || cssVar('--vscode-editor-selectionBackground');
+  if (sel) t.selectionBackground = sel;
+  for (const [k, id] of Object.entries(ANSI)) {
+    const v = cssVar('--vscode-terminal-' + id);
+    if (v) t[k] = v;
+  }
+  return t;
+}
+
 const term = new Terminal({
   allowProposedApi: true,
   fontSize: typeof cfg.fontSize === 'number' ? cfg.fontSize : 14,
   fontFamily: cfg.fontFamily || 'Menlo, Consolas, "DejaVu Sans Mono", "Courier New", monospace',
   cursorBlink: true,
   scrollback: 10000,
-  // A conservative theme; the extension may override via a 'config' message.
-  theme: { background: '#1e1e1e', foreground: '#d4d4d4' },
+  theme: readTheme(),
 });
+
+function applyTheme(): void {
+  try {
+    const t = readTheme();
+    term.options.theme = t;
+    if (t.background) document.body.style.background = t.background;
+  } catch (e) {
+    reportError('applyTheme', e);
+  }
+}
+// Re-apply whenever VS Code swaps the theme: it flips attributes on <html>
+// (class + data-vscode-theme-*) and updates the injected colour variables.
+const themeObserver = new MutationObserver(() => applyTheme());
+const themeAttrs = ['class', 'style', 'data-vscode-theme-kind', 'data-vscode-theme-name', 'data-vscode-theme-id'];
+themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: themeAttrs });
+themeObserver.observe(document.body, { attributes: true, attributeFilter: themeAttrs });
 
 const fit = new FitAddon();
 term.loadAddon(fit);
@@ -129,8 +178,10 @@ window.addEventListener('message', (ev: MessageEvent<ToWebview>) => {
       case 'config':
         if (msg.fontSize) term.options.fontSize = msg.fontSize;
         if (msg.fontFamily) term.options.fontFamily = msg.fontFamily;
-        if (msg.theme) term.options.theme = { ...term.options.theme, ...msg.theme };
         doFit(true);
+        break;
+      case 'apply-theme':
+        applyTheme();
         break;
     }
   } catch (e) {

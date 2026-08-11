@@ -167,6 +167,14 @@ export async function openTerminalPanel(
     }),
   );
 
+  // Nudge the webview to re-read colours when the VS Code theme changes
+  // (belt-and-suspenders alongside the webview's own MutationObserver).
+  disposables.push(
+    vscode.window.onDidChangeActiveColorTheme(() =>
+      panel.webview.postMessage({ type: 'apply-theme' }),
+    ),
+  );
+
   panel.onDidDispose(() => {
     for (const d of disposables) {
       try {
