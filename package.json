@@ -26,6 +26,10 @@
       {
         "command": "evo.openInCli",
         "title": "Evo: Open in CLI"
+      },
+      {
+        "command": "evo.openTerminal",
+        "title": "Evo: Open Terminal (crisp math)"
       }
     ],
     "configuration": {
@@ -40,11 +44,15 @@
     }
   },
   "scripts": {
-    "vscode:prepublish": "npm run compile",
+    "vscode:prepublish": "npm run build",
+    "build": "npm run compile && npm run build:webview",
     "compile": "tsc -p ./",
+    "build:webview": "node scripts/build-webview.mjs",
+    "watch:webview": "node scripts/build-webview.mjs --watch",
     "patch:addon": "node scripts/patch-addon.mjs",
+    "patch:xterm": "node scripts/patch-xterm.mjs",
     "verify:design-a": "node scripts/verify-design-a.mjs",
-    "build:vsix": "vsce package"
+    "build:vsix": "npm run build && vsce package"
   },
   "devDependencies": {
     "@types/node": "^18.0.0",

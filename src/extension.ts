@@ -1,28 +1,7 @@
-import * as vscode from "vscode";
-import { execFileSync } from "child_process";
-import { IdeContextWriter } from "./ideContext";
-
-function getUserLoginEnvironment(): NodeJS.ProcessEnv {
-  try {
-    const shell = process.env.SHELL || "/bin/zsh";
-    const output = execFileSync(shell, ["-l", "-c", "printf '\\0'; env -0"], {
-      encoding: "utf8",
-      timeout: 3000,
-    });
-    const environment: NodeJS.ProcessEnv = {};
-
-    for (const entry of output.slice(output.indexOf("\0") + 1).split("\0")) {
-      const separator = entry.indexOf("=");
-      if (separator > 0) {
-        environment[entry.slice(0, separator)] = entry.slice(separator + 1);
-      }
-    }
-
-    return environment;
-  } catch {
-    return { ...process.env };
-  }
-}
+import * as vscode from 'vscode';
+import { IdeContextWriter } from './ideContext';
+import { getUserLoginEnvironment } from './loginEnv';
+import { openTerminalPanel } from './terminalPanel';
 
 let ideContext: IdeContextWriter | undefined;
 
@@ -31,17 +10,19 @@ export function activate(context: vscode.ExtensionContext) {
   ideContext.register(context);
 
   context.subscriptions.push(
-    vscode.commands.registerCommand("evo.openInCli", async () => {
-      const config = vscode.workspace.getConfiguration("evo");
-      await openInCli(config.get<string>("cliPath") || "evo");
+    vscode.commands.registerCommand('evo.openInCli', async () => {
+      const config = vscode.workspace.getConfiguration('evo');
+      await openInCli(config.get<string>('cliPath') || 'evo');
+    }),
+    vscode.commands.registerCommand('evo.openTerminal', () => {
+      const config = vscode.workspace.getConfiguration('evo');
+      openTerminalPanel(context, config.get<string>('cliPath') || 'evo', ideContext?.statePath);
     }),
   );
 }
 
 export async function openInCli(cliPath: string) {
-  await vscode.commands.executeCommand(
-    "workbench.action.focusFirstEditorGroup",
-  );
+  await vscode.commands.executeCommand('workbench.action.focusFirstEditorGroup');
 
   const environment = getUserLoginEnvironment();
   if (ideContext) {
@@ -52,7 +33,7 @@ export async function openInCli(cliPath: string) {
   }
 
   const terminal = vscode.window.createTerminal({
-    name: "evo",
+    name: 'evo',
     shellPath: cliPath,
     env: environment,
     location: { viewColumn: vscode.ViewColumn.Two },

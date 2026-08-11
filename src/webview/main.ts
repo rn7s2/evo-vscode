@@ -1,0 +1,119 @@
+// main.ts — the webview frontend of our own terminal surface.
+//
+// It hosts xterm.js (our ─-collapse fork, via the esbuild alias), the WebGL
+// renderer for crisp text, and our DEVICE-RESOLUTION fork of @xterm/addon-image
+// so LaTeX-math PNGs sent by evo over the kitty graphics protocol render sharp
+// on HiDPI instead of the blurry CSS-resolution the built-in terminal is stuck
+// with.  It talks to the extension host over postMessage: pty bytes in, user
+// input + resize out.
+
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import { WebglAddon } from '@xterm/addon-webgl';
+import { ImageAddon } from './generated/addon-image.patched.mjs';
+
+interface VsCodeApi {
+  postMessage(msg: unknown): void;
+  getState(): unknown;
+  setState(s: unknown): void;
+}
+declare function acquireVsCodeApi(): VsCodeApi;
+
+type ToWebview =
+  | { type: 'data'; data: string }
+  | { type: 'exit'; code: number }
+  | { type: 'config'; fontSize?: number; fontFamily?: string; theme?: Record<string, string> };
+type FromWebview =
+  | { type: 'ready'; cols: number; rows: number }
+  | { type: 'input'; data: string }
+  | { type: 'resize'; cols: number; rows: number };
+
+const vscode = acquireVsCodeApi();
+
+// Full-width ─ rule lines collapse to one row on narrow-resize (our xterm fork).
+(globalThis as any).__evoCollapseHR = true;
+
+const term = new Terminal({
+  allowProposedApi: true,
+  fontSize: 14,
+  fontFamily: 'Menlo, Consolas, "DejaVu Sans Mono", "Courier New", monospace',
+  cursorBlink: true,
+  scrollback: 10000,
+  // A conservative theme; the extension may override via a 'config' message.
+  theme: { background: '#1e1e1e', foreground: '#d4d4d4' },
+});
+
+const fit = new FitAddon();
+term.loadAddon(fit);
+
+// kitty only — evo speaks kitty; keeping sixel/iip off means their CSS-space
+// code never runs, so the device-resolution fork stays coherent.
+const image = new ImageAddon({ sixelSupport: false, iipSupport: false } as any);
+term.loadAddon(image);
+
+const container = document.getElementById('terminal')!;
+term.open(container);
+
+// WebGL after open, for crisp GPU text; fall back to DOM renderer on loss.
+try {
+  const webgl = new WebglAddon();
+  webgl.onContextLoss(() => {
+    webgl.dispose();
+  });
+  term.loadAddon(webgl);
+} catch {
+  /* WebGL unavailable — DOM renderer is fine, images still work */
+}
+
+function post(msg: FromWebview): void {
+  vscode.postMessage(msg);
+}
+
+function doFit(sendResize: boolean): void {
+  try {
+    fit.fit();
+  } catch {
+    /* ignore */
+  }
+  if (sendResize) post({ type: 'resize', cols: term.cols, rows: term.rows });
+}
+
+// Keystrokes / paste -> pty
+term.onData((data) => post({ type: 'input', data }));
+
+// Resize -> pty (debounced via rAF)
+let rafPending = false;
+const ro = new ResizeObserver(() => {
+  if (rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(() => {
+    rafPending = false;
+    doFit(true);
+  });
+});
+ro.observe(container);
+window.addEventListener('resize', () => doFit(true));
+
+// pty bytes / lifecycle from the extension host
+window.addEventListener('message', (ev: MessageEvent<ToWebview>) => {
+  const msg = ev.data;
+  switch (msg.type) {
+    case 'data':
+      term.write(msg.data);
+      break;
+    case 'exit':
+      term.write(`\r\n\x1b[90m[evo exited with code ${msg.code}]\x1b[0m\r\n`);
+      break;
+    case 'config':
+      if (msg.fontSize) term.options.fontSize = msg.fontSize;
+      if (msg.fontFamily) term.options.fontFamily = msg.fontFamily;
+      if (msg.theme) term.options.theme = { ...term.options.theme, ...msg.theme };
+      doFit(true);
+      break;
+  }
+});
+
+// Initial fit, then tell the host we are ready and how big we are.
+doFit(false);
+term.focus();
+post({ type: 'ready', cols: term.cols, rows: term.rows });

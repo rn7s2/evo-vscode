@@ -16,7 +16,7 @@
 // Prints DESIGN_A_VERIFIED and exits 0 iff every gate passes.
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import zlib from 'node:zlib';
@@ -180,6 +180,19 @@ async function main() {
     logLevel: 'silent',
   });
 
+  // Also bundle the REAL product frontend so we can smoke-test it end to end.
+  await esbuild.build({
+    entryPoints: [R('src/webview/main.ts')],
+    bundle: true,
+    format: 'iife',
+    platform: 'browser',
+    target: 'chrome120',
+    outfile: R('media/webview.js'),
+    alias: { '@xterm/xterm': R('src/webview/generated/xterm.patched.mjs') },
+    logLevel: 'silent',
+  });
+  copyFileSync(R('node_modules/@xterm/xterm/css/xterm.css'), R('media/xterm.css'));
+
   const xtermCss = readFileSync(R('node_modules/@xterm/xterm/css/xterm.css'), 'utf8');
   const harnessJs = readFileSync(R('media/verify-harness.js'), 'utf8');
   // image-layer canvases must overlay (absolute), which xterm.css does not do.
@@ -249,6 +262,39 @@ async function main() {
       check('full-width ─ line stays one row after narrowing', rc && rc.ok, rc ? rc.detail : '');
     } else {
       check('full-width ─ line stays one row after narrowing', false, 'Phase 3b not wired yet');
+    }
+    // INTEGRATION: the REAL product frontend (media/webview.js) renders a
+    // kitty image at device resolution end-to-end (mocked acquireVsCodeApi).
+    {
+      const p2 = await browser.newPage();
+      p2.on('pageerror', (e) => console.error('WEBVIEW PAGE ERROR:', e.message));
+      await p2.setContent(
+        `<!doctype html><html><head><meta charset="utf8"><style>${xtermCss}${layerCss}</style></head><body><div id="terminal" style="position:absolute;inset:0"></div></body></html>`,
+      );
+      await p2.evaluate(() => {
+        window.__posted = [];
+        window.acquireVsCodeApi = () => ({
+          postMessage: (m) => window.__posted.push(m),
+          getState: () => undefined,
+          setState: () => undefined,
+        });
+      });
+      await p2.addScriptTag({ content: readFileSync(R('media/webview.js'), 'utf8') });
+      // wait for the frontend to post {type:'ready'}
+      await p2.waitForFunction(() => (window.__posted || []).some((m) => m.type === 'ready'), { timeout: 5000 });
+      const esc = `\x1b_Gf=100,a=T;${png}\x1b\\`;
+      await p2.evaluate((d) => window.postMessage(d, '*'), { type: 'data', data: esc });
+      await p2.evaluate(() => new Promise((r) => setTimeout(r, 250)));
+      const g = await p2.evaluate(() => {
+        const c = document.querySelector('canvas.xterm-image-layer-top');
+        if (!c) return { found: false };
+        const cs = getComputedStyle(c);
+        return { found: true, backingW: c.width, styleW: parseFloat(cs.width), dpr: window.devicePixelRatio, ready: (window.__posted || []).some((m) => m.type === 'ready') };
+      });
+      console.log('webview smoke:', JSON.stringify(g));
+      check('real webview posts ready + renders image', g.found && g.ready);
+      check('real webview image layer is DEVICE resolution', g.found && near(g.backingW / g.styleW, g.dpr, 0.05), g.found ? `ratio=${(g.backingW / g.styleW).toFixed(3)}` : 'no layer');
+      await p2.close();
     }
   } finally {
     await browser.close();
