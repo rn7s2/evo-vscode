@@ -42,13 +42,21 @@
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
+    "patch:addon": "node scripts/patch-addon.mjs",
+    "verify:design-a": "node scripts/verify-design-a.mjs",
     "build:vsix": "vsce package"
   },
   "devDependencies": {
-    "@types/vscode": "^1.80.0",
     "@types/node": "^18.0.0",
+    "@types/vscode": "^1.80.0",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^3.9.2",
+    "@xterm/addon-fit": "^0.12.0-beta.292",
+    "@xterm/addon-image": "^0.10.0-beta.292",
+    "@xterm/addon-webgl": "^0.20.0-beta.292",
+    "@xterm/xterm": "^6.1.0-beta.293",
+    "esbuild": "^0.28.2",
+    "puppeteer-core": "^25.6.0",
     "typescript": "^5.3.0"
   }
 }

@@ -3,3 +3,7 @@ out/
 *.vsix
 .vscode-test/
 .DS_Store
+
+# generated / bundled webview artifacts
+src/webview/generated/
+media/
