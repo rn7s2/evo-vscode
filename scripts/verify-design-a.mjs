@@ -160,11 +160,14 @@ async function main() {
     process.exit(3);
   }
 
-  // 1) regenerate the fork
-  const patch = spawnSync(process.execPath, [R('scripts/patch-addon.mjs')], { stdio: 'inherit' });
-  if (patch.status !== 0) process.exit(patch.status || 2);
+  // 1) regenerate the forks (device-resolution addon + ─-collapse xterm)
+  for (const s of ['scripts/patch-addon.mjs', 'scripts/patch-xterm.mjs']) {
+    const patch = spawnSync(process.execPath, [R(s)], { stdio: 'inherit' });
+    if (patch.status !== 0) process.exit(patch.status || 2);
+  }
 
-  // 2) bundle the harness
+  // 2) bundle the harness — alias @xterm/xterm to our ─-collapse fork so the
+  // reflow check exercises the patched Terminal (same one the webview ships).
   mkdirSync(R('media'), { recursive: true });
   await esbuild.build({
     entryPoints: [R('src/webview/verify-harness.ts')],
@@ -173,6 +176,7 @@ async function main() {
     platform: 'browser',
     target: 'chrome120',
     outfile: R('media/verify-harness.js'),
+    alias: { '@xterm/xterm': R('src/webview/generated/xterm.patched.mjs') },
     logLevel: 'silent',
   });
 

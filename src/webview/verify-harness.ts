@@ -100,6 +100,53 @@ async function run(kind: Kind, pngB64: string): Promise<Geometry> {
   return geo;
 }
 
+// ---- Phase 3b: separator (─) reflow collapse -------------------------------
+
+function countHrRows(term: Terminal): { rows: number; wrappedHr: number } {
+  const buf = term.buffer.active;
+  let rows = 0;
+  let wrappedHr = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const line = buf.getLine(i);
+    if (!line) continue;
+    const s = line.translateToString(true); // trimRight
+    if (s.length > 0 && [...s].every((c) => c === '\u2500')) {
+      rows++;
+      if (line.isWrapped) wrappedHr++;
+    }
+  }
+  return { rows, wrappedHr };
+}
+
+async function reflowScenario(collapse: boolean): Promise<{ rows: number; wrappedHr: number }> {
+  (window as any).__evoCollapseHR = collapse;
+  const host = document.createElement('div');
+  host.style.cssText = 'position:absolute;left:0;top:520px;width:900px;height:260px';
+  document.body.appendChild(host);
+  const term = new Terminal({ cols: 80, rows: 10, fontSize: 14, fontFamily: 'monospace', scrollback: 200, allowProposedApi: true });
+  term.open(host);
+  await raf(2);
+  await new Promise<void>((res) => term.write('\u2500'.repeat(80) + '\r\nhello world\r\n', res));
+  await raf(2);
+  term.resize(40, 10); // narrow -> triggers reflow
+  await raf(2);
+  const c = countHrRows(term);
+  term.dispose();
+  host.remove();
+  return c;
+}
+
+async function reflowCheck(): Promise<{ ok: boolean; detail: string }> {
+  const on = await reflowScenario(true); // patch active (default)
+  const off = await reflowScenario(false); // patch disabled -> stock xterm reflow
+  (window as any).__evoCollapseHR = true;
+  const ok = on.rows === 1 && on.wrappedHr === 0 && off.rows >= 2;
+  return {
+    ok,
+    detail: `patched: hr-rows=${on.rows} (wrapped ${on.wrappedHr}); unpatched: hr-rows=${off.rows}`,
+  };
+}
+
 function cleanup(): void {
   const t = (window as any).__lastTerm as Terminal | undefined;
   const h = (window as any).__lastHost as HTMLElement | undefined;
@@ -113,4 +160,4 @@ function cleanup(): void {
   (window as any).__lastHost = undefined;
 }
 
-(window as any).EVOVERIFY = { run, cleanup };
+(window as any).EVOVERIFY = { run, cleanup, reflowCheck };
