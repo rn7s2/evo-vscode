@@ -57,6 +57,7 @@ export async function openInCli(cliPath: string) {
     env: environment,
     location: { viewColumn: vscode.ViewColumn.Two },
     isTransient: true,
+    hideFromUser: true, // Prevent Python extension venv activation injection.
   });
 
   terminal.show();
