@@ -2,7 +2,7 @@
   "name": "evo-cli",
   "displayName": "Evo CLI for VS Code",
   "description": "Open evo in a VS Code terminal, and keep it aware of the file and selection you are looking at",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "ruiqi-lei",
   "license": "MIT",
   "repository": {

@@ -2,5 +2,14 @@
 .evo/**
 node_modules/**
 src/**
+scripts/**
+.vscode-test/**
 .gitignore
+.gitattributes
 tsconfig.json
+**/*.map
+**/*.ts
+out/**/*.js.map
+media/verify-harness.js
+media/webview.js.map
+package-lock.json
