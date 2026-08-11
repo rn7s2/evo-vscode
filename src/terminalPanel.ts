@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { loadVscodePty, IPty } from './vscodePty';
+import { loadVscodePty, IPty, IPtyModule } from './vscodePty';
 import { getUserLoginEnvironment } from './loginEnv';
 
 // A WebviewPanel that hosts our own xterm.js terminal (with the
@@ -26,6 +26,18 @@ function html(webview: vscode.Webview, mediaUri: vscode.Uri): string {
     `script-src 'nonce-${n}'`,
     `font-src ${webview.cspSource}`,
   ].join('; ');
+
+  // Match the user's terminal font so the reported cell size — and hence evo's
+  // math sizing — reflects their actual setup.
+  const termCfg = vscode.workspace.getConfiguration('terminal.integrated');
+  const config = {
+    fontSize: termCfg.get<number>('fontSize') || 14,
+    fontFamily:
+      termCfg.get<string>('fontFamily') ||
+      vscode.workspace.getConfiguration('editor').get<string>('fontFamily') ||
+      'Menlo, Consolas, "DejaVu Sans Mono", monospace',
+  };
+
   return `<!doctype html>
 <html>
 <head>
@@ -36,6 +48,7 @@ function html(webview: vscode.Webview, mediaUri: vscode.Uri): string {
 </head>
 <body>
 <div id="terminal"></div>
+<script nonce="${n}">window.__evoConfig=${JSON.stringify(config)};</script>
 <script nonce="${n}" src="${js}"></script>
 </body>
 </html>`;
@@ -46,7 +59,7 @@ export function openTerminalPanel(
   cliPath: string,
   ideContextPath: string | undefined,
 ): void {
-  let ptyModule;
+  let ptyModule: IPtyModule;
   try {
     ptyModule = loadVscodePty();
   } catch (e) {
@@ -67,68 +80,63 @@ export function openTerminalPanel(
   );
   panel.webview.html = html(panel.webview, mediaUri);
 
-  const env = getUserLoginEnvironment();
-  env.TERM = 'xterm-256color';
-  env.COLORTERM = 'truecolor';
-  env.EVO_WEBVIEW = '1'; // hint: our device-resolution kitty surface
-  if (ideContextPath) env.EVO_IDE_CONTEXT = ideContextPath;
-
   const cwd =
-    vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? env.HOME ?? process.cwd();
+    vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.env.HOME ?? process.cwd();
 
-  let pty: IPty;
-  try {
-    pty = ptyModule.spawn(cliPath, [], {
-      name: 'xterm-256color',
-      cols: 80,
-      rows: 24,
-      cwd,
-      env,
-    });
-  } catch (e) {
-    vscode.window.showErrorMessage(
-      `Evo terminal: failed to start "${cliPath}": ${(e as Error).message}`,
-    );
-    panel.dispose();
-    return;
-  }
-
-  // Buffer pty output until the webview reports ready, so nothing is lost.
-  let ready = false;
-  let backlog = '';
+  // We spawn evo only once the webview reports 'ready', so we can (a) start it
+  // at the correct size and (b) inject the device-resolution metrics evo's math
+  // extension needs (dpr + the terminal's DEVICE cell size in px).  Those can't
+  // be known before the xterm instance has measured itself.
+  let pty: IPty | undefined;
   const disposables: vscode.Disposable[] = [];
 
-  const onData = pty.onData((data) => {
-    if (ready) panel.webview.postMessage({ type: 'data', data });
-    else backlog += data;
-  });
-  const onExit = pty.onExit(({ exitCode }) => {
-    panel.webview.postMessage({ type: 'exit', code: exitCode });
-  });
+  function startEvo(cols: number, rows: number, dpr: number, cellW: number, cellH: number): void {
+    const env = getUserLoginEnvironment();
+    env.TERM = 'xterm-256color';
+    env.COLORTERM = 'truecolor';
+    env.EVO_WEBVIEW = '1'; // our device-resolution kitty surface
+    if (dpr > 0) env.EVO_WEBVIEW_DPR = String(dpr);
+    if (cellW > 0) env.EVO_TERM_CELL_W_PX = cellW.toFixed(3);
+    if (cellH > 0) env.EVO_TERM_CELL_H_PX = cellH.toFixed(3);
+    if (ideContextPath) env.EVO_IDE_CONTEXT = ideContextPath;
+
+    let p: IPty;
+    try {
+      p = ptyModule.spawn(cliPath, [], {
+        name: 'xterm-256color',
+        cols: Math.max(1, cols),
+        rows: Math.max(1, rows),
+        cwd,
+        env,
+      });
+    } catch (e) {
+      vscode.window.showErrorMessage(
+        `Evo terminal: failed to start "${cliPath}": ${(e as Error).message}`,
+      );
+      panel.dispose();
+      return;
+    }
+    pty = p;
+    disposables.push(
+      p.onData((data) => panel.webview.postMessage({ type: 'data', data })),
+      p.onExit(({ exitCode }) => panel.webview.postMessage({ type: 'exit', code: exitCode })),
+    );
+  }
 
   disposables.push(
     panel.webview.onDidReceiveMessage((msg: any) => {
       switch (msg?.type) {
         case 'ready':
-          ready = true;
-          if (typeof msg.cols === 'number' && typeof msg.rows === 'number') {
-            try {
-              pty.resize(Math.max(1, msg.cols), Math.max(1, msg.rows));
-            } catch {
-              /* ignore */
-            }
-          }
-          if (backlog) {
-            panel.webview.postMessage({ type: 'data', data: backlog });
-            backlog = '';
+          if (!pty) {
+            startEvo(msg.cols | 0, msg.rows | 0, +msg.dpr || 1, +msg.cellW || 0, +msg.cellH || 0);
           }
           break;
         case 'input':
-          pty.write(String(msg.data ?? ''));
+          pty?.write(String(msg.data ?? ''));
           break;
         case 'resize':
           try {
-            pty.resize(Math.max(1, msg.cols | 0), Math.max(1, msg.rows | 0));
+            pty?.resize(Math.max(1, msg.cols | 0), Math.max(1, msg.rows | 0));
           } catch {
             /* ignore */
           }
@@ -138,15 +146,15 @@ export function openTerminalPanel(
   );
 
   panel.onDidDispose(() => {
-    try {
-      onData.dispose();
-      onExit.dispose();
-    } catch {
-      /* ignore */
+    for (const d of disposables) {
+      try {
+        d.dispose();
+      } catch {
+        /* ignore */
+      }
     }
-    for (const d of disposables) d.dispose();
     try {
-      pty.kill();
+      pty?.kill();
     } catch {
       /* ignore */
     }

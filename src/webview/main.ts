@@ -24,19 +24,20 @@ type ToWebview =
   | { type: 'exit'; code: number }
   | { type: 'config'; fontSize?: number; fontFamily?: string; theme?: Record<string, string> };
 type FromWebview =
-  | { type: 'ready'; cols: number; rows: number }
+  | { type: 'ready'; cols: number; rows: number; dpr: number; cellW: number; cellH: number }
   | { type: 'input'; data: string }
   | { type: 'resize'; cols: number; rows: number };
 
 const vscode = acquireVsCodeApi();
+const cfg = (globalThis as any).__evoConfig || {};
 
 // Full-width ─ rule lines collapse to one row on narrow-resize (our xterm fork).
 (globalThis as any).__evoCollapseHR = true;
 
 const term = new Terminal({
   allowProposedApi: true,
-  fontSize: 14,
-  fontFamily: 'Menlo, Consolas, "DejaVu Sans Mono", "Courier New", monospace',
+  fontSize: typeof cfg.fontSize === 'number' ? cfg.fontSize : 14,
+  fontFamily: cfg.fontFamily || 'Menlo, Consolas, "DejaVu Sans Mono", "Courier New", monospace',
   cursorBlink: true,
   scrollback: 10000,
   // A conservative theme; the extension may override via a 'config' message.
@@ -113,7 +114,32 @@ window.addEventListener('message', (ev: MessageEvent<ToWebview>) => {
   }
 });
 
-// Initial fit, then tell the host we are ready and how big we are.
+// The DEVICE cell size (px) of our terminal — what the device-resolution image
+// addon tiles by.  evo's math extension needs it (plus dpr) to size its PNGs so
+// they land crisp and at the right on-screen size.  Read from the render
+// service; fall back to a css*dpr estimate.
+function deviceCell(): { w: number; h: number } {
+  const dims = (term as any)._core?._renderService?.dimensions;
+  const dev = dims?.device?.cell;
+  if (dev && dev.width > 0 && dev.height > 0) return { w: dev.width, h: dev.height };
+  const css = dims?.css?.cell;
+  const dpr = window.devicePixelRatio || 1;
+  if (css && css.width > 0) return { w: css.width * dpr, h: css.height * dpr };
+  return { w: 9 * (window.devicePixelRatio || 1), h: 18 * (window.devicePixelRatio || 1) };
+}
+
+// Initial fit, then tell the host we are ready, how big we are, and the metrics
+// evo needs to render device-resolution math.
 doFit(false);
 term.focus();
-post({ type: 'ready', cols: term.cols, rows: term.rows });
+{
+  const cell = deviceCell();
+  post({
+    type: 'ready',
+    cols: term.cols,
+    rows: term.rows,
+    dpr: window.devicePixelRatio || 1,
+    cellW: cell.w,
+    cellH: cell.h,
+  });
+}
