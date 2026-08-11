@@ -141,6 +141,12 @@ export function openTerminalPanel(
             /* ignore */
           }
           break;
+        case 'error': {
+          const detail = `evo terminal (${msg.where}): ${msg.message}`;
+          console.error(detail, msg.stack || '');
+          vscode.window.showErrorMessage(detail);
+          break;
+        }
       }
     }),
   );

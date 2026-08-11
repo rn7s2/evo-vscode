@@ -26,10 +26,30 @@ type ToWebview =
 type FromWebview =
   | { type: 'ready'; cols: number; rows: number; dpr: number; cellW: number; cellH: number }
   | { type: 'input'; data: string }
-  | { type: 'resize'; cols: number; rows: number };
+  | { type: 'resize'; cols: number; rows: number }
+  | { type: 'error'; where: string; message: string; stack?: string };
 
 const vscode = acquireVsCodeApi();
 const cfg = (globalThis as any).__evoConfig || {};
+
+// Surface any failure to the extension host instead of silently freezing the
+// terminal — a throw inside xterm's render callback would otherwise stall the
+// write pipeline and look like a hang.
+function reportError(where: string, e: unknown): void {
+  const err = e as any;
+  try {
+    vscode.postMessage({
+      type: 'error',
+      where,
+      message: String((err && err.message) || err),
+      stack: err && err.stack ? String(err.stack) : undefined,
+    });
+  } catch {
+    /* ignore */
+  }
+}
+window.addEventListener('error', (ev) => reportError('window.error', (ev as ErrorEvent).error || (ev as ErrorEvent).message));
+window.addEventListener('unhandledrejection', (ev) => reportError('unhandledrejection', (ev as PromiseRejectionEvent).reason));
 
 // Full-width ─ rule lines collapse to one row on narrow-resize (our xterm fork).
 (globalThis as any).__evoCollapseHR = true;
@@ -98,19 +118,23 @@ window.addEventListener('resize', () => doFit(true));
 // pty bytes / lifecycle from the extension host
 window.addEventListener('message', (ev: MessageEvent<ToWebview>) => {
   const msg = ev.data;
-  switch (msg.type) {
-    case 'data':
-      term.write(msg.data);
-      break;
-    case 'exit':
-      term.write(`\r\n\x1b[90m[evo exited with code ${msg.code}]\x1b[0m\r\n`);
-      break;
-    case 'config':
-      if (msg.fontSize) term.options.fontSize = msg.fontSize;
-      if (msg.fontFamily) term.options.fontFamily = msg.fontFamily;
-      if (msg.theme) term.options.theme = { ...term.options.theme, ...msg.theme };
-      doFit(true);
-      break;
+  try {
+    switch (msg.type) {
+      case 'data':
+        term.write(msg.data);
+        break;
+      case 'exit':
+        term.write(`\r\n\x1b[90m[evo exited with code ${msg.code}]\x1b[0m\r\n`);
+        break;
+      case 'config':
+        if (msg.fontSize) term.options.fontSize = msg.fontSize;
+        if (msg.fontFamily) term.options.fontFamily = msg.fontFamily;
+        if (msg.theme) term.options.theme = { ...term.options.theme, ...msg.theme };
+        doFit(true);
+        break;
+    }
+  } catch (e) {
+    reportError(`message:${(msg as any)?.type}`, e);
   }
 });
 

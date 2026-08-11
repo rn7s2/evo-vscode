@@ -45,31 +45,42 @@ const edits = [
     name: 'ImageRenderer.cellSize -> device.cell',
     count: 1,
     find: 'get cellSize(){return{width:this.dimensions?.css.cell.width||-1,height:this.dimensions?.css.cell.height||-1}}',
-    replace: 'get cellSize(){return{width:this.dimensions?.device.cell.width||-1,height:this.dimensions?.device.cell.height||-1}}',
+    replace: 'get cellSize(){return{width:this.dimensions?.device?.cell?.width||-1,height:this.dimensions?.device?.cell?.height||-1}}',
   },
   {
     name: 'ImageRenderer.clearLines -> device.cell/device.canvas',
     count: 1,
     find: 'clearLines(t,i,A){let r=t*(this.dimensions?.css.cell.height||0),a=this.dimensions?.css.canvas.width||0,n=(i+1-t)*(this.dimensions?.css.cell.height||0);',
-    replace: 'clearLines(t,i,A){let r=t*(this.dimensions?.device.cell.height||0),a=this.dimensions?.device.canvas.width||0,n=(i+1-t)*(this.dimensions?.device.cell.height||0);',
+    replace: 'clearLines(t,i,A){let r=t*(this.dimensions?.device?.cell?.height||0),a=this.dimensions?.device?.canvas?.width||0,n=(i+1-t)*(this.dimensions?.device?.cell?.height||0);',
   },
   {
     name: 'ImageRenderer.rescaleCanvas -> device backing store + css style downscale',
     count: 1,
     find: 'rescaleCanvas(){let t=this.dimensions?.css.canvas.width||0,i=this.dimensions?.css.canvas.height||0;for(let A of this._layers.values())(A.canvas.width!==t||A.canvas.height!==i)&&(A.canvas.width=t,A.canvas.height=i)}',
-    replace: 'rescaleCanvas(){let t=this.dimensions?.device.canvas.width||0,i=this.dimensions?.device.canvas.height||0,Cw=this.dimensions?.css.canvas.width||0,Ch=this.dimensions?.css.canvas.height||0;for(let A of this._layers.values())(A.canvas.width!==t||A.canvas.height!==i||A.canvas.style.width!==Cw+"px")&&(A.canvas.width=t,A.canvas.height=i,A.canvas.style.width=Cw+"px",A.canvas.style.height=Ch+"px")}',
+    replace: 'rescaleCanvas(){let t=this.dimensions?.device?.canvas?.width||0,i=this.dimensions?.device?.canvas?.height||0,Cw=this.dimensions?.css?.canvas?.width||0,Ch=this.dimensions?.css?.canvas?.height||0;if(!t||!i)return;for(let A of this._layers.values())(A.canvas.width!==t||A.canvas.height!==i||A.canvas.style.width!==Cw+"px")&&(A.canvas.width=t,A.canvas.height=i,A.canvas.style.width=Cw+"px",A.canvas.style.height=Ch+"px")}',
   },
   {
     name: 'ImageRenderer.insertLayerToDom -> device backing store + css style downscale',
     count: 1,
     find: 'let i=s.createCanvas(this.document,this.dimensions?.css.canvas.width||0,this.dimensions?.css.canvas.height||0);',
-    replace: 'let i=s.createCanvas(this.document,this.dimensions?.device.canvas.width||0,this.dimensions?.device.canvas.height||0);i.style.width=(this.dimensions?.css.canvas.width||0)+"px",i.style.height=(this.dimensions?.css.canvas.height||0)+"px";',
+    replace: 'let i=s.createCanvas(this.document,this.dimensions?.device?.canvas?.width||0,this.dimensions?.device?.canvas?.height||0);i.style.width=(this.dimensions?.css?.canvas?.width||0)+"px",i.style.height=(this.dimensions?.css?.canvas?.height||0)+"px";',
   },
   {
     name: 'KittyGraphicsHandler cell size -> device.cell (cursor/column coherence)',
     count: 1,
     find: 'let I=this._renderer.dimensions?.css.cell.width||w.width,_=this._renderer.dimensions?.css.cell.height||w.height',
-    replace: 'let I=this._renderer.dimensions?.device.cell.width||w.width,_=this._renderer.dimensions?.device.cell.height||w.height',
+    replace: 'let I=this._renderer.dimensions?.device?.cell?.width||w.width,_=this._renderer.dimensions?.device?.cell?.height||w.height',
+  },
+  {
+    // xterm's parser AWAITS this promise before processing any more terminal
+    // output, so if image decode/display ever fails to settle (a bad frame, a
+    // GPU stall in Electron), the whole terminal hangs forever with no error.
+    // Cap it: after 8s the handler resolves and the stream keeps flowing —
+    // worst case one image is skipped, never a permanent freeze.
+    name: 'KittyGraphicsHandler._displayImage -> never hang the parser (8s cap)',
+    count: 1,
+    find: '_displayImage(e,t){return this._decodeAndDisplay(e,t).then(()=>!0).catch(()=>!1)}',
+    replace: '_displayImage(e,t){return Promise.race([this._decodeAndDisplay(e,t).then(()=>!0).catch(()=>!1),new Promise(r=>setTimeout(()=>r(!1),8000))])}',
   },
 ];
 
@@ -87,7 +98,7 @@ for (const e of edits) {
 
 // Sanity: the patched bundle must reference device dims and keep css only for
 // the style-downscale we added.
-if (!code.includes('device.canvas.width') || !code.includes('device.cell.width')) {
+if (!code.includes('device?.canvas?.width') || !code.includes('device?.cell?.width')) {
   console.error('[patch-addon] FAILED: device dimensions missing after patch.');
   process.exit(2);
 }
