@@ -23,7 +23,11 @@ function html(webview: vscode.Webview, mediaUri: vscode.Uri): string {
     `default-src 'none'`,
     `img-src ${webview.cspSource} data: blob:`,
     `style-src ${webview.cspSource} 'unsafe-inline'`,
-    `script-src 'nonce-${n}'`,
+    // 'wasm-unsafe-eval' is REQUIRED: the image addon decodes each kitty image's
+    // base64/QOI payload with a WebAssembly module, and without this directive
+    // Chromium blocks WASM instantiation — the throw stalls xterm's parser and
+    // the terminal hangs forever the moment evo emits a formula.
+    `script-src 'nonce-${n}' 'wasm-unsafe-eval'`,
     `font-src ${webview.cspSource}`,
   ].join('; ');
 

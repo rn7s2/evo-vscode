@@ -296,6 +296,46 @@ async function main() {
       check('real webview image layer is DEVICE resolution', g.found && near(g.backingW / g.styleW, g.dpr, 0.05), g.found ? `ratio=${(g.backingW / g.styleW).toFixed(3)}` : 'no layer');
       await p2.close();
     }
+
+    // CSP REGRESSION: the real VS Code webview serves a strict
+    // `script-src 'nonce-…'` CSP.  The image addon instantiates a WebAssembly
+    // base64 decoder for every kitty image, which needs 'wasm-unsafe-eval' —
+    // without it Chromium throws and the terminal hangs.  Prove images render
+    // UNDER the production CSP, and that omitting the directive surfaces the
+    // exact WASM error (so the fix can't silently regress).
+    // Inline-safe copy of the shipped bundle (neutralise any "</script>").
+    const webviewJsProd = readFileSync(R('media/webview.js'), 'utf8').replace(/<\/script>/gi, '<\\/script>');
+    async function underCsp(withWasm) {
+      const nonce = 'evocsptestnonce';
+      const csp =
+        `default-src 'none'; img-src * data: blob:; style-src 'unsafe-inline'; ` +
+        `script-src 'nonce-${nonce}'${withWasm ? " 'wasm-unsafe-eval'" : ''}; font-src *`;
+      const pg = await browser.newPage();
+      await pg.setContent(
+        `<!doctype html><html><head><meta charset=utf8>` +
+          `<meta http-equiv="Content-Security-Policy" content="${csp}">` +
+          `<style>${xtermCss}${layerCss}</style></head><body>` +
+          `<div id=terminal style="position:absolute;inset:0"></div>` +
+          `<script nonce="${nonce}">window.__posted=[];window.acquireVsCodeApi=()=>({postMessage:m=>window.__posted.push(m),getState:()=>{},setState:()=>{}});</script>` +
+          `<script nonce="${nonce}">${webviewJsProd}</script></body></html>`,
+      );
+      await pg.waitForFunction(() => (window.__posted || []).some((m) => m.type === 'ready'), { timeout: 5000 }).catch(() => {});
+      const esc = `\x1b_Gf=100,a=T;${png}\x1b\\`;
+      await pg.evaluate((d) => window.postMessage({ type: 'data', data: d }, '*'), esc);
+      await pg.evaluate(() => new Promise((r) => setTimeout(r, 600)));
+      const r = await pg.evaluate(() => ({
+        imageFound: !!document.querySelector('canvas.xterm-image-layer-top'),
+        errors: (window.__posted || []).filter((m) => m.type === 'error').map((m) => m.message),
+      }));
+      await pg.close();
+      return r;
+    }
+    const withW = await underCsp(true);
+    const withoutW = await underCsp(false);
+    console.log('under prod CSP  (wasm allowed):', JSON.stringify(withW));
+    console.log('under strict CSP (wasm blocked):', JSON.stringify(withoutW));
+    check('image renders under production CSP (wasm-unsafe-eval)', withW.imageFound && withW.errors.length === 0);
+    check('omitting wasm-unsafe-eval surfaces the WASM CSP error', withoutW.errors.some((m) => /WebAssembly|wasm/i.test(m)));
   } finally {
     await browser.close();
   }
