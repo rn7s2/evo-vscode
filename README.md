@@ -6,8 +6,34 @@ at.
 
 ## Usage
 
-Run **Evo: Open in CLI** from the command palette (`Cmd+Shift+P`).  Evo
-opens in a split terminal to the right.
+Run **Evo: Open in CLI** from the command palette (`Cmd+Shift+P`).  Evo opens
+in a terminal panel — rendered by this extension — split to the right of your
+editor.
+
+## Why a webview terminal
+
+VS Code's built-in terminal draws inline images (the kitty graphics protocol
+evo uses to typeset `$…$` / `$$…$$`) into a **CSS-resolution** canvas, so on a
+Retina/HiDPI display every formula is upscaled and blurry — and no DPI or
+supersampling on evo's side can beat that ceiling.
+
+So **Evo: Open in CLI** does not use the built-in terminal at all.  It hosts our
+*own* xterm.js terminal in a webview, with a small fork of the image addon that
+draws each image at **device resolution** (1 image-pixel per physical pixel).
+Formulas render as sharp as text, and supersampling finally helps.  The panel
+also:
+
+- runs evo over a real pty, so its normal TUI is unchanged;
+- collapses full-width `─` rule lines to a single row when you make the panel
+  narrower (no dangling one-character stubs);
+- matches your `terminal.integrated` font, and tells evo the device pixel ratio
+  and cell size so its math is sized correctly.
+
+It ships **no native binaries**: the pty is VS Code's own bundled `node-pty`,
+loaded from the running app — so the ABI is always right, on every platform.
+
+Crisp math needs evo's `latex-math` extension (bundled with evo) plus a LaTeX
+toolchain (`latex` + `dvipng`) on your `PATH`.
 
 ## Editor context
 
