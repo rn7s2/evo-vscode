@@ -2,7 +2,7 @@
   "name": "evo-cli",
   "displayName": "Evo CLI for VS Code",
   "description": "Open evo in a VS Code terminal, and keep it aware of the file and selection you are looking at",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "publisher": "ruiqi-lei",
   "license": "MIT",
   "repository": {
@@ -26,8 +26,28 @@
       {
         "command": "evo.openInCli",
         "title": "Evo: Open in CLI"
+      },
+      {
+        "command": "evo.closeTerminal",
+        "title": "Evo: Close Terminal"
       }
     ],
+    "keybindings": [
+      {
+        "command": "evo.closeTerminal",
+        "key": "ctrl+w",
+        "mac": "cmd+w",
+        "when": "activeWebviewPanelId == 'evoTerminal'"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "evo.closeTerminal",
+          "when": "false"
+        }
+      ]
+    },
     "configuration": {
       "title": "Evo",
       "properties": {

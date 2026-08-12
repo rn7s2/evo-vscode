@@ -7,6 +7,30 @@ import { getUserLoginEnvironment } from './loginEnv';
 // This is the whole point of the extension's terminal surface: evo's normal TUI
 // runs unchanged, but LaTeX math renders crisp on HiDPI.
 
+// The panel host (a plain WebviewPanel) gets no cancelable before-close hook, so
+// it cannot itself veto a close.  But a keybinding scoped with
+// `activeWebviewPanelId == 'evoTerminal'` (see package.json) lets us claim the
+// close shortcut while an evo panel is focused, run `evo.closeTerminal` instead,
+// and confirm before terminating.  This registry is how that command finds the
+// panel the shortcut was aimed at.
+export interface EvoTerminalHandle {
+  readonly panel: vscode.WebviewPanel;
+  /** True while the evo process is still alive in this panel. */
+  isRunning(): boolean;
+  /** Dispose the panel (which kills the pty via onDidDispose). */
+  close(): void;
+}
+
+const openTerminals = new Set<EvoTerminalHandle>();
+
+/** The evo panel that is currently the active editor, if any. */
+export function activeEvoTerminal(): EvoTerminalHandle | undefined {
+  for (const h of openTerminals) {
+    if (h.panel.active) return h;
+  }
+  return undefined;
+}
+
 function nonce(): string {
   let s = '';
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -96,7 +120,15 @@ export async function openTerminalPanel(
   // extension needs (dpr + the terminal's DEVICE cell size in px).  Those can't
   // be known before the xterm instance has measured itself.
   let pty: IPty | undefined;
+  let running = false;
   const disposables: vscode.Disposable[] = [];
+
+  const handle: EvoTerminalHandle = {
+    panel,
+    isRunning: () => running,
+    close: () => panel.dispose(),
+  };
+  openTerminals.add(handle);
 
   function startEvo(cols: number, rows: number, dpr: number, cellW: number, cellH: number): void {
     const env = getUserLoginEnvironment();
@@ -125,9 +157,11 @@ export async function openTerminalPanel(
       return;
     }
     pty = p;
+    running = true;
     disposables.push(
       p.onData((data) => panel.webview.postMessage({ type: 'data', data })),
       p.onExit(({ exitCode }) => {
+        running = false;
         // Clean exit (e.g. /quit): close the panel like a transient terminal.
         // Keep it open on a crash so the error stays readable.
         if (exitCode === 0) {
@@ -176,6 +210,8 @@ export async function openTerminalPanel(
   );
 
   panel.onDidDispose(() => {
+    openTerminals.delete(handle);
+    running = false;
     for (const d of disposables) {
       try {
         d.dispose();
