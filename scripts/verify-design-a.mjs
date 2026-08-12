@@ -192,8 +192,10 @@ async function main() {
     logLevel: 'silent',
   });
   copyFileSync(R('node_modules/@xterm/xterm/css/xterm.css'), R('media/xterm.css'));
+  copyFileSync(R('src/webview/webview.css'), R('media/webview.css'));
 
   const xtermCss = readFileSync(R('node_modules/@xterm/xterm/css/xterm.css'), 'utf8');
+  const webviewCss = readFileSync(R('media/webview.css'), 'utf8');
   const harnessJs = readFileSync(R('media/verify-harness.js'), 'utf8');
   // image-layer canvases must overlay (absolute), which xterm.css does not do.
   const layerCss =
@@ -269,7 +271,7 @@ async function main() {
       const p2 = await browser.newPage();
       p2.on('pageerror', (e) => console.error('WEBVIEW PAGE ERROR:', e.message));
       await p2.setContent(
-        `<!doctype html><html><head><meta charset="utf8"><style>${xtermCss}${layerCss}</style></head><body><div id="terminal" style="position:absolute;inset:0"></div></body></html>`,
+        `<!doctype html><html><head><meta charset="utf8"><style>${xtermCss}${layerCss}${webviewCss}</style></head><body><div id="frame"><div id="terminal"></div></div></body></html>`,
       );
       await p2.evaluate(() => {
         window.__posted = [];
@@ -314,8 +316,8 @@ async function main() {
       await pg.setContent(
         `<!doctype html><html><head><meta charset=utf8>` +
           `<meta http-equiv="Content-Security-Policy" content="${csp}">` +
-          `<style>${xtermCss}${layerCss}</style></head><body>` +
-          `<div id=terminal style="position:absolute;inset:0"></div>` +
+          `<style>${xtermCss}${layerCss}${webviewCss}</style></head><body>` +
+          `<div id="frame"><div id="terminal"></div></div>` +
           `<script nonce="${nonce}">window.__posted=[];window.acquireVsCodeApi=()=>({postMessage:m=>window.__posted.push(m),getState:()=>{},setState:()=>{}});</script>` +
           `<script nonce="${nonce}">${webviewJsProd}</script></body></html>`,
       );

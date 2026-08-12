@@ -51,7 +51,7 @@ function html(webview: vscode.Webview, mediaUri: vscode.Uri): string {
 <link rel="stylesheet" href="${appCss}">
 </head>
 <body>
-<div id="terminal"></div>
+<div id="frame"><div id="terminal"></div></div>
 <script nonce="${n}">window.__evoConfig=${JSON.stringify(config)};</script>
 <script nonce="${n}" src="${js}"></script>
 </body>

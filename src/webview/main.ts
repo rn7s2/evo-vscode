@@ -95,13 +95,13 @@ const term = new Terminal({
   cursorBlink: true,
   scrollback: 10000,
   theme: readTheme(),
+  vtExtensions: { kittyKeyboard: true },
 });
 
 function applyTheme(): void {
   try {
     const t = readTheme();
     term.options.theme = t;
-    if (t.background) document.body.style.background = t.background;
   } catch (e) {
     reportError('applyTheme', e);
   }
