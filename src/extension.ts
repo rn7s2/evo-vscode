@@ -1,6 +1,16 @@
 import * as vscode from 'vscode';
 import { IdeContextWriter } from './ideContext';
-import { openTerminalPanel, activeEvoTerminal } from './terminalPanel';
+import { openInBuiltInTerminal } from './cliTerminal';
+import { openTerminalPanel } from './terminalPanel';
+
+// Two ways to open evo, because they are good at different things:
+//
+//   evo.openInCli           VS Code's built-in terminal — the normal, boring,
+//                           fully integrated one.  The default.
+//   evo.openInCliMathMode   our own xterm.js terminal in a webview, with the
+//                           device-resolution image addon, so LaTeX math is
+//                           crisp on HiDPI.  Everything else about evo is the
+//                           same; the panel just draws pictures better.
 
 let ideContext: IdeContextWriter | undefined;
 
@@ -8,36 +18,15 @@ export function activate(context: vscode.ExtensionContext) {
   ideContext = new IdeContextWriter();
   ideContext.register(context);
 
+  const cliPath = () =>
+    vscode.workspace.getConfiguration('evo').get<string>('cliPath') || 'evo';
+
   context.subscriptions.push(
     vscode.commands.registerCommand('evo.openInCli', async () => {
-      const config = vscode.workspace.getConfiguration('evo');
-      await openTerminalPanel(context, config.get<string>('cliPath') || 'evo', ideContext?.statePath);
+      await openInBuiltInTerminal(cliPath(), ideContext?.statePath);
     }),
-    // Bound to the close shortcut (Cmd/Ctrl+W) only while an evo panel is the
-    // active editor — see the keybinding in package.json whose `when` is
-    // `activeWebviewPanelId == 'evoTerminal'`.  A plain WebviewPanel has no
-    // before-close veto, so instead of letting the shortcut close the tab we
-    // intercept it here and confirm first.
-    vscode.commands.registerCommand('evo.closeTerminal', async () => {
-      const terminal = activeEvoTerminal();
-      if (!terminal) {
-        // Shouldn't happen (the `when` clause gates this), but stay well-behaved.
-        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
-        return;
-      }
-      if (!terminal.isRunning()) {
-        terminal.close();
-        return;
-      }
-      const TERMINATE = 'Terminate';
-      const choice = await vscode.window.showWarningMessage(
-        'evo is still running in this panel. Terminate it?',
-        { modal: true },
-        TERMINATE,
-      );
-      if (choice === TERMINATE) {
-        terminal.close();
-      }
+    vscode.commands.registerCommand('evo.openInCliMathMode', async () => {
+      await openTerminalPanel(context, cliPath(), ideContext?.statePath);
     }),
   );
 }

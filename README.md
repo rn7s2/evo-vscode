@@ -6,18 +6,31 @@ at.
 
 ## Usage
 
-Run **Evo: Open in CLI** from the command palette (`Cmd+Shift+P`).  Evo opens
-in a terminal panel — rendered by this extension — split to the right of your
-editor.
+Two commands, from the command palette (`Cmd+Shift+P`):
 
-## Why a webview terminal
+| Command | Terminal | Use it when |
+| --- | --- | --- |
+| **Evo: Open in CLI** | VS Code's built-in terminal | always, unless you want crisp math |
+| **Evo: Open in CLI (Math Mode)** | this extension's own webview terminal | evo is typesetting `$…$` / `$$…$$` and you are on a HiDPI display |
+
+Either way evo opens split to the right of your editor, with your login-shell
+environment (so a GUI-launched VS Code finds `evo` on `PATH`) and the editor
+context below.
+
+### Evo: Open in CLI
+
+The plain path: a normal VS Code terminal running `evo`.  It is the default
+because it *is* a VS Code terminal — scrollback, find, links, accessibility and
+shell integration all behave exactly as they do everywhere else in the window.
+
+### Evo: Open in CLI (Math Mode)
 
 VS Code's built-in terminal draws inline images (the kitty graphics protocol
-evo uses to typeset `$…$` / `$$…$$`) into a **CSS-resolution** canvas, so on a
+evo uses to typeset formulas) into a **CSS-resolution** canvas, so on a
 Retina/HiDPI display every formula is upscaled and blurry — and no DPI or
 supersampling on evo's side can beat that ceiling.
 
-So **Evo: Open in CLI** does not use the built-in terminal at all.  It hosts our
+Math Mode therefore does not use the built-in terminal at all.  It hosts our
 *own* xterm.js terminal in a webview, with a small fork of the image addon that
 draws each image at **device resolution** (1 image-pixel per physical pixel).
 Formulas render as sharp as text, and supersampling finally helps.  The panel
