@@ -2,7 +2,7 @@
   "name": "evo-cli",
   "displayName": "Evo CLI for VS Code",
   "description": "Open evo in a VS Code terminal (or a crisp-math webview terminal), and keep it aware of the file and selection you are looking at",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "publisher": "ruiqi-lei",
   "license": "MIT",
   "repository": {
@@ -47,6 +47,7 @@
     "compile": "tsc -p ./",
     "patch": "node scripts/patch-addon.mjs && node scripts/patch-xterm.mjs",
     "verify": "node scripts/verify-design-a.mjs",
+    "verify:clipboard": "node scripts/verify-clipboard.mjs",
     "vscode:prepublish": "npm run patch && npm run compile && node scripts/build-webview.mjs",
     "build:vsix": "vsce package"
   },

@@ -157,6 +157,22 @@ export async function openTerminalPanel(
             /* ignore */
           }
           break;
+        // Clipboard for the webview terminal.  vscode.env.clipboard is the
+        // one clipboard a webview can reach: inside the iframe,
+        // navigator.clipboard.readText() is blocked by permissions policy, and
+        // the native copy/paste commands are unreliable once xterm has
+        // cancelled the keystroke.  Reading text off an image-only clipboard
+        // yields '' — which the webview deliberately pastes as an empty
+        // bracketed paste, evo's signal to attach the clipboard image.
+        case 'copy':
+          void vscode.env.clipboard.writeText(String(msg.text ?? ''));
+          break;
+        case 'paste':
+          void vscode.env.clipboard.readText().then(
+            (text) => panel.webview.postMessage({ type: 'paste-text', text: text ?? '' }),
+            () => panel.webview.postMessage({ type: 'paste-text', text: '' }),
+          );
+          break;
         case 'error': {
           const detail = `evo terminal (${msg.where}): ${msg.message}`;
           console.error(detail, msg.stack || '');

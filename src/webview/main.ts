@@ -23,11 +23,14 @@ type ToWebview =
   | { type: 'data'; data: string }
   | { type: 'exit'; code: number }
   | { type: 'config'; fontSize?: number; fontFamily?: string }
-  | { type: 'apply-theme' };
+  | { type: 'apply-theme' }
+  | { type: 'paste-text'; text: string };
 type FromWebview =
   | { type: 'ready'; cols: number; rows: number; dpr: number; cellW: number; cellH: number }
   | { type: 'input'; data: string }
   | { type: 'resize'; cols: number; rows: number }
+  | { type: 'copy'; text: string }
+  | { type: 'paste' }
   | { type: 'error'; where: string; message: string; stack?: string };
 
 const vscode = acquireVsCodeApi();
@@ -151,6 +154,80 @@ function doFit(sendResize: boolean): void {
 // Keystrokes / paste -> pty
 term.onData((data) => post({ type: 'input', data }));
 
+// ---------------------------------------------------------------------------
+// Clipboard.
+//
+// We run xterm with the kitty keyboard protocol on, which means it *encodes*
+// every modified key and hands it to the pty: ⌘C leaves as CSI 99;9u and ⌘V as
+// CSI 118;9u.  evo reads the latter as its "attach the clipboard's image"
+// gesture, so ⌘V used to answer with the image-attach path instead of pasting
+// what you copied — and ⌘C did nothing at all, because xterm had already
+// cancelled the event before the browser could copy.
+//
+// So we own both gestures here.  The actual clipboard IO goes through the
+// extension host (vscode.env.clipboard), which is the only clipboard that is
+// reliably reachable from inside a webview iframe — navigator.clipboard is
+// gated on permissions VS Code does not grant.
+//
+// Pasting a screenshot still works: an image on the clipboard reads back as an
+// empty string, and term.paste('') emits an EMPTY bracketed paste — which is
+// precisely evo's "the user pasted something that is not text" signal, so the
+// image gets attached, this time as a deliberate consequence of a real paste.
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+function isClipboardChord(e: KeyboardEvent, letter: string): boolean {
+  const key = (e.key || '').toLowerCase();
+  // A keyup for the modifier itself reports key === 'meta'/'control'; only the
+  // letter's own event counts.
+  if (key !== letter) return false;
+  if (e.altKey) return false;
+  return isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey && !e.metaKey;
+}
+
+function copySelection(): void {
+  try {
+    const text = term.getSelection();
+    if (text) post({ type: 'copy', text });
+  } catch (e) {
+    reportError('copySelection', e);
+  }
+}
+
+// When we ask the host for the clipboard, a native paste event for the same
+// keystroke (VS Code's Edit ▸ Paste menu role can fire one behind our back)
+// would paste a second time.  Swallow anything that lands in that window.
+let pasteRequestedAt = 0;
+function requestPaste(): void {
+  pasteRequestedAt = Date.now();
+  post({ type: 'paste' });
+}
+window.addEventListener(
+  'paste',
+  (ev: ClipboardEvent) => {
+    if (Date.now() - pasteRequestedAt < 1000) {
+      ev.preventDefault();
+      ev.stopPropagation(); // capture phase: xterm's own handler never sees it
+    }
+    // Otherwise it is a paste we did not initiate (context menu, Edit menu):
+    // leave it to xterm, which pastes clipboardData directly.
+  },
+  true,
+);
+
+term.attachCustomKeyEventHandler((e: KeyboardEvent) => {
+  const copy = isClipboardChord(e, 'c');
+  const paste = !copy && isClipboardChord(e, 'v');
+  if (!copy && !paste) return true;
+  if (e.type === 'keydown') {
+    if (copy) copySelection();
+    else requestPaste();
+  }
+  // Cancel it outright: xterm must not encode it, and the pty must not see it.
+  e.preventDefault();
+  e.stopPropagation();
+  return false;
+});
+
 // Resize -> pty (debounced via rAF)
 let rafPending = false;
 const ro = new ResizeObserver(() => {
@@ -182,6 +259,11 @@ window.addEventListener('message', (ev: MessageEvent<ToWebview>) => {
         break;
       case 'apply-theme':
         applyTheme();
+        break;
+      case 'paste-text':
+        // Empty text is meaningful, not a no-op: see the clipboard note above.
+        term.paste(typeof msg.text === 'string' ? msg.text : '');
+        term.focus();
         break;
     }
   } catch (e) {
